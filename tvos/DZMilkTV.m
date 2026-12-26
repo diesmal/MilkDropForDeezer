@@ -4,6 +4,8 @@
 #import "../DZShared.h"
 #import "DZRender.h"
 
+static BOOL gResume;   // the opening press paused a playing song; start it again
+
 static NSString *CachePath(NSString *name) {
     return [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:name];
 }
@@ -165,6 +167,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     if (_hideAt && CACurrentMediaTime() > _hideAt) [self hideBar];
 }
 - (void)playPause {
+    gResume = NO;   // from here on the user decides
     MPRemoteCommandCenter *c = MPRemoteCommandCenter.sharedCommandCenter;
     BOOL playing = IsPlaying();
     if (_hideAt) _hideAt = CACurrentMediaTime() + 8;
@@ -243,8 +246,21 @@ static void OpenVisualizer(void) {
 
 @interface DZMilkOpener : NSObject <UIGestureRecognizerDelegate>
 @end
-@implementation DZMilkOpener
-- (void)held:(UILongPressGestureRecognizer *)g { if (g.state == UIGestureRecognizerStateBegan) { DZLog(@"play/pause held"); OpenVisualizer(); } }
+@implementation DZMilkOpener { BOOL _wasPlaying; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceivePress:(UIPress *)press { _wasPlaying = IsPlaying(); return YES; }
+- (void)held:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    DZLog(@"play/pause held, was playing %d, now %d", _wasPlaying, IsPlaying());
+    gResume = _wasPlaying;
+    OpenVisualizer();
+    [self resume:10];
+}
+// Deezer also sees the press and pauses, either when it starts or when it ends.
+- (void)resume:(int)tries {
+    if (!gResume || !tries) { gResume = NO; return; }
+    if (!IsPlaying()) { gResume = NO; DZLog(@"resuming the song"); Send(MPRemoteCommandCenter.sharedCommandCenter.playCommand, @"play"); return; }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ [self resume:tries - 1]; });
+}
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)a shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)b { return NO; }
 - (void)watch:(UIWindow *)w {
     static const void *kDone = &kDone;
