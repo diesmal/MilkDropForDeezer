@@ -81,9 +81,23 @@ static int Floats(Ctx c, JSValueRef v, float *out, int max) {   // typed or plai
 
 #pragma mark - Shaders
 
+// Two things browsers do for WebGL shaders: treat texture lookups as full precision, and set
+// local variables to zero. Some presets read a variable before writing it and turn black otherwise.
+static NSString *Prepare(const char *source) {
+    static NSRegularExpression *local; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        local = [NSRegularExpression regularExpressionWithPattern:@"(^|[;{}])(\\s*)(float|vec[234]|mat[234]) (\\w+)\\s*;" options:0 error:nil];
+    });
+    NSMutableString *s = [[@(source) stringByReplacingOccurrencesOfString:@"mediump sampler" withString:@"highp sampler"] mutableCopy];
+    NSRange start = [s rangeOfString:@"void main"];
+    if (start.location == NSNotFound) return s;
+    // Twice, because neighbouring declarations share the ';' between them.
+    for (int i = 0; i < 2; i++)
+        [local replaceMatchesInString:s options:0 range:NSMakeRange(start.location, s.length - start.location) withTemplate:@"$1$2$3 $4 = $3(0.0);"];
+    return s;
+}
 static GLuint Compile(GLenum type, const char *source, NSString *what) {
-    // Browsers treat texture lookups as full precision; ask for the same here.
-    NSString *s = [@(source) stringByReplacingOccurrencesOfString:@"mediump sampler" withString:@"highp sampler"];
+    NSString *s = Prepare(source);
     const char *text = s.UTF8String;
     GLuint sh = glCreateShader(type);
     glShaderSource(sh, 1, &text, NULL); glCompileShader(sh);
@@ -99,7 +113,7 @@ static BOOL Link(GLuint p, NSString *what) {
 }
 F(g_shaderSource) {
     char *s = Str(c, a, n, 1);
-    NSString *t = [@(s) stringByReplacingOccurrencesOfString:@"mediump sampler" withString:@"highp sampler"];
+    NSString *t = Prepare(s);
     const char *u = t.UTF8String; glShaderSource((GLuint)N(0), 1, &u, NULL); free(s); return UNDEF;
 }
 F(g_compileShader) {
@@ -470,9 +484,57 @@ F(n_shape) {
     return UNDEF;
 }
 
+// look() copies a small version of the finished frame without waiting for the GPU;
+// seen() returns [average, brightest, change since the previous look] in 0..255 once it has arrived.
+enum { LW = 240, LH = 135 };
+static GLuint gLookFrame[2], gLookColor[2], gLookPixels; static BOOL gLooking;
+static uint8_t gLast[LW * LH * 4];
+static int gScreenW, gScreenH;
+F(n_look) {
+    if (gLooking) return UNDEF;
+    if (!gLookPixels) {
+        glGenFramebuffers(2, gLookFrame); glGenRenderbuffers(2, gLookColor); glGenBuffers(1, &gLookPixels);
+        for (int i = 0; i < 2; i++) {
+            glBindRenderbuffer(GL_RENDERBUFFER, gLookColor[i]);
+            glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, i ? LW : LW * 4, i ? LH : LH * 4);
+            glBindFramebuffer(GL_FRAMEBUFFER, gLookFrame[i]);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, gLookColor[i]);
+        }
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, gLookPixels);
+        glBufferData(GL_PIXEL_PACK_BUFFER, sizeof gLast, NULL, GL_STREAM_READ);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gScreenFramebuffer); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gLookFrame[0]);
+    glBlitFramebuffer(0, 0, gScreenW, gScreenH, 0, 0, LW * 4, LH * 4, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gLookFrame[0]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, gLookFrame[1]);
+    glBlitFramebuffer(0, 0, LW * 4, LH * 4, 0, 0, LW, LH, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, gLookFrame[1]);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, gLookPixels);
+    glReadPixels(0, 0, LW, LH, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, gScreenFramebuffer);
+    gLooking = YES;
+    return UNDEF;
+}
+F(n_seen) {
+    if (!gLooking) return JSValueMakeNull(c);
+    gLooking = NO;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, gLookPixels);
+    const uint8_t *p = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, sizeof gLast, GL_MAP_READ_BIT);
+    double sum = 0, change = 0; int top = 0;
+    if (p) for (int i = 0; i < LW * LH * 4; i++) {
+        if ((i & 3) == 3) continue;
+        sum += p[i]; change += abs(p[i] - gLast[i]); top = MAX(top, p[i]); gLast[i] = p[i];
+    }
+    glUnmapBuffer(GL_PIXEL_PACK_BUFFER); glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    JSObjectRef arr = JSObjectMakeArray(c, 0, NULL, NULL);
+    double v[3] = {sum / (LW * LH * 3), top, change / (LW * LH * 3)};
+    for (int i = 0; i < 3; i++) JSObjectSetPropertyAtIndex(c, arr, i, Number(c, v[i]), NULL);
+    return arr;
+}
+
 static const struct { const char *name; JSObjectCallAsFunctionCallback fn; } kNative[] = {
     {"log", n_log}, {"now", n_now}, {"find", n_find}, {"names", n_names}, {"image", n_image}, {"fft", n_fft},
-    {"pixel", n_pixel}, {"wave", n_wave}, {"smooth", n_smooth}, {"shape", n_shape},
+    {"pixel", n_pixel}, {"wave", n_wave}, {"smooth", n_smooth}, {"shape", n_shape}, {"look", n_look}, {"seen", n_seen},
 };
 
 #pragma mark - View
@@ -546,7 +608,7 @@ static void DefineFunction(JSContextRef c, JSObjectRef o, const char *name, JSOb
     gCompileContext = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3 sharegroup:_gl.sharegroup];
     gCompileQueue = dispatch_queue_create("dzmilk.compile", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
     gCompiled = [NSMutableDictionary new];
-    gShapeBuffer = gBorderBuffer = 0; gVertCount = 0;
+    gShapeBuffer = gBorderBuffer = gLookPixels = 0; gVertCount = 0; gLooking = NO;
     gSeed ^= mach_absolute_time();
 
     glGenRenderbuffers(1, &_color); glBindRenderbuffer(GL_RENDERBUFFER, _color);
@@ -555,7 +617,7 @@ static void DefineFunction(JSContextRef c, JSObjectRef o, const char *name, JSOb
     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &h);
     glGenFramebuffers(1, &gScreenFramebuffer); glBindFramebuffer(GL_FRAMEBUFFER, gScreenFramebuffer);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, _color);
-    _pixels = CGSizeMake(w, h);
+    _pixels = CGSizeMake(w, h); gScreenW = w; gScreenH = h;
 
     _js = [JSContext new];
     _js.exceptionHandler = ^(JSContext *x, JSValue *e) {

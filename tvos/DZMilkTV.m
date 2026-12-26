@@ -139,6 +139,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
 - (void)applyDim {
     _dim = [NSUserDefaults.standardUserDefaults boolForKey:@"DZMilkDim"];
     [_moon setImage:[UIImage systemImageNamed:_dim ? @"moon.fill" : @"moon"] forState:UIControlStateNormal];
+    [_render evaluate:_dim ? @"setDim(true)" : @"setDim(false)"];
     _moon.accessibilityValue = _dim ? @"On" : @"Off";
     [UIView animateWithDuration:0.5 animations:^{   // fades into the black background
         self->_render.alpha = self->_dim ? 0.4 : 1;
@@ -218,6 +219,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     [_render start];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(thermalChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     [self thermalChanged];
+    [_render evaluate:_dim ? @"setDim(true)" : @"setDim(false)"];
     const char *setup = getenv("DZMILK_JS");
     if (setup) [_render evaluate:@(setup)];
     __weak typeof(self) weak = self;

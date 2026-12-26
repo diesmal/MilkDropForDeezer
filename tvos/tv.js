@@ -139,7 +139,7 @@ function adopt(shader, part) {
 // ---- Presets ----
 function pick() {
   var n, tries = 0;
-  do { n = names[Math.floor(Math.random() * names.length)]; } while ((hist.indexOf(n) > hist.length - 60 && hist.indexOf(n) >= 0) && ++tries < 50);
+  do { n = names[Math.floor(Math.random() * names.length)]; } while ((dull[n] || hist.indexOf(n) > hist.length - 60 && hist.indexOf(n) >= 0) && ++tries < 50);
   return n;
 }
 function show(blend) {
@@ -168,7 +168,7 @@ function current() { return hist[pos] || ''; }
 
 // ---- Detail: a visual that cannot keep up in 4K gets a smaller feedback texture, first
 // 1440p and then 1080p. The final picture keeps the screen's resolution. ----
-var STEPS = [1, 2 / 3, 1 / 2], step = {}, ratio = 1, width = 0, height = 0, lastT = 0, sum = 0, count = 0, settle = 0, heat = 0;
+var STEPS = [1, 2 / 3, 1 / 2], step = {}, ratio = 1, width = 0, height = 0, lastT = 0, sum = 0, count = 0, settle = 0, heat = 0, calm = 0;
 function setRatio(v) {
   if (v === ratio) return;
   ratio = v;
@@ -178,7 +178,8 @@ function setRatio(v) {
   sum = count = 0; settle = 30;
 }
 // The size for a visual: its own step, or a smaller one while the Apple TV is hot.
-function fit(n) { setRatio(STEPS[Math.max(step[n] || 0, heat)]); }
+function fit(n) { setRatio(STEPS[Math.max(step[n] || 0, heat, calm)]); }
+function setDim(on) { calm = on ? 1 : 0; if (width) fit(hist[pos]); }   // dim mode saves power too
 // Thermal state 2 is "serious", 3 is "critical". Applied at the next change, where a hitch is least visible.
 function setHeat(state) { heat = Math.max(0, Math.min(2, state - 1)); }
 function watch(t) {
@@ -189,10 +190,30 @@ function watch(t) {
   sum += dt;
   if (++count < 45) return;
   var n = hist[pos], avg = sum / count; sum = count = 0;
-  var k = Math.max(step[n] || 0, heat);
+  var k = Math.max(step[n] || 0, heat, calm);
   if (avg <= 18.5 || k === STEPS.length - 1) return;
   step[n] = ++k; fit(n);
   native.log((1000 / avg).toFixed(0) + ' fps, feedback now ' + r.texsizeX + 'x' + r.texsizeY + ' | ' + n);
+}
+
+// ---- Some visuals stay black or freeze with certain music. While there is sound, look at
+// the picture once a second and move on after five dull looks in a row. ----
+var dull = {}, bored = 0, lookAt = 0, looked = 0, still = 0;
+function loud() { for (var i = 0; i < 1024; i += 8) if (Math.abs(L[i] - 128) > 6) return true; return false; }
+function inspect(t) {
+  if (wanted || r.blending) { bored = still = looked = 0; lookAt = t + 1500; return; }
+  if (looked) {
+    if (++looked < 8) return;
+    looked = 0;
+    var v = native.seen();   // [average, brightest, change]
+    if (!v || !loud()) return;
+    still++;   // the first look has nothing to compare with
+    bored = v[0] < 1.5 || still > 1 && v[2] < 0.2 ? bored + 1 : 0;
+    if (bored < 5 || hold) return;
+    var n = hist[pos]; dull[n] = true; bored = 0;
+    native.log('moved on from a dull visual: average ' + v[0].toFixed(1) + ', change ' + v[2].toFixed(1) + ' | ' + n);
+    next(1.5);
+  } else if (t > lookAt) { lookAt = t + 1000; native.look(); looked = 1; }
 }
 
 function frame(t) {
@@ -204,6 +225,7 @@ function frame(t) {
   else if (t - lastSwitch > 1000) prepare(pos < hist.length - 1 ? hist[pos + 1] : nextName);
   for (var i = 0; i < 1024; i++) M[i] = (L[i] + R[i]) >> 1;
   viz.render({ audioLevels: { timeByteArray: M, timeByteArrayL: L, timeByteArrayR: R } });
+  inspect(t);
 }
 function start(w, h) {
   var bc = window.butterchurn.default || window.butterchurn;
