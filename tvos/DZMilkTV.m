@@ -3,11 +3,19 @@
 // ring buffer for drawing; nothing is saved.
 #import "../DZShared.h"
 #import "DZRender.h"
+#import <Metal/Metal.h>
 
 static BOOL gResume;   // the opening press paused a playing song; start it again
 
 static NSString *CachePath(NSString *name) {
     return [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:name];
+}
+// The TV's own resolution on an A15 or newer, 1080p on older models.
+static int RenderWidth(void) {
+    const char *forced = getenv("DZMILK_WIDTH");
+    if (forced) return atoi(forced);
+    BOOL fast = [MTLCreateSystemDefaultDevice() supportsFamily:MTLGPUFamilyApple8];
+    return fast ? MAX(1920, MIN(3840, (int)UIScreen.mainScreen.nativeBounds.size.width)) : 1920;
 }
 static UIVisualEffectView *Panel(CGFloat radius) {
     UIVisualEffectView *p = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
@@ -59,8 +67,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.blackColor;
     NSBundle *files = [NSBundle bundleWithURL:[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"DZMilk.bundle" isDirectory:YES]];
-    const char *width = getenv("DZMILK_WIDTH");
-    int w = width ? atoi(width) : 1920;
+    int w = RenderWidth();
     _render = [[DZRenderView alloc] initWithFrame:self.view.bounds bundle:files size:CGSizeMake(w, w * 9 / 16)];
     _render.onLog = ^(NSString *m) { DZLog(@"%@", m); };
     _render.onSamples = ^(uint8_t samples[2048]) { LatestSamples(samples); };
@@ -145,6 +152,11 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     [self applyDim];
     DZLog(@"dim mode %@", _dim ? @"on" : @"off");
 }
+- (void)thermalChanged {
+    NSInteger state = NSProcessInfo.processInfo.thermalState;
+    DZLog(@"thermal state %ld", (long)state);
+    [_render evaluate:[NSString stringWithFormat:@"setHeat(%ld)", (long)state]];
+}
 - (void)hideHint { [UIView animateWithDuration:0.4 animations:^{ self->_hint.alpha = 0; }]; }
 - (void)didUpdateFocusInContext:(UIFocusUpdateContext *)c withAnimationCoordinator:(UIFocusAnimationCoordinator *)a {
     [super didUpdateFocusInContext:c withAnimationCoordinator:a];
@@ -204,10 +216,15 @@ static UIVisualEffectView *HintPanel(NSString *text) {
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [_render start];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(thermalChanged) name:NSProcessInfoThermalStateDidChangeNotification object:nil];
+    [self thermalChanged];
     const char *setup = getenv("DZMILK_JS");
     if (setup) [_render evaluate:@(setup)];
     __weak typeof(self) weak = self;
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.33 repeats:YES block:^(NSTimer *t) { [weak refreshTrack]; }];
+    if (getenv("DZMILK_BENCH")) [NSTimer scheduledTimerWithTimeInterval:30 repeats:YES block:^(NSTimer *t) {
+        DZLog(@"thermal state %ld", (long)NSProcessInfo.processInfo.thermalState);
+    }];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weak hideHint]; });
     if (getenv("DZMILK_SHOTS")) {
         __block int n = 0;
@@ -221,6 +238,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
     [_timer invalidate]; _timer = nil;
+    [NSNotificationCenter.defaultCenter removeObserver:self name:NSProcessInfoThermalStateDidChangeNotification object:nil];
     UIApplication.sharedApplication.idleTimerDisabled = NO;
     [_render stop];
     DZLog(@"visualizer closed");

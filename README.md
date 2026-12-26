@@ -18,7 +18,7 @@ A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/Mil
 - Previous, play/pause and next buttons, with the current song and cover
 - Shows the new song briefly when the track changes
 - iPhone: up to 120 fps on ProMotion screens, 30 fps in Low Power Mode
-- Apple TV: 1080p, up to 60 fps, with an optional dim mode for background use and OLED TVs
+- Apple TV: native 4K at up to 60 fps on the A15 model (1080p on older ones), lowering the inner detail for heavy presets or when it gets hot, with an optional dim mode for background use and OLED TVs
 - Prepares the next preset in the background so switching is smooth
 
 ## Usage

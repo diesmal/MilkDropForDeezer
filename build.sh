@@ -16,7 +16,7 @@ case $platform in
     xcrun --sdk iphoneos clang -miphoneos-version-min=18.5 "${common[@]}" -framework WebKit DZMilk.m ;;
   tvos)
     cp tvos/tv.js tvos/tv-before.js "$out/DZMilk.bundle/"
-    xcrun --sdk appletvos clang -mtvos-version-min=18.0 "${common[@]}" -framework JavaScriptCore -framework OpenGLES \
+    xcrun --sdk appletvos clang -mtvos-version-min=18.0 "${common[@]}" -framework JavaScriptCore -framework OpenGLES -framework Metal \
       tvos/DZMilkTV.m tvos/DZRender.m ;;
   *) echo "Usage: ./build.sh [ios|tvos]" >&2; exit 1 ;;
 esac

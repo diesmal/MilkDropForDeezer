@@ -152,7 +152,8 @@ function show(blend) {
   try { viz.loadPreset(presets[n], blend); } catch (x) { native.log('preset failed: ' + n + ' ' + x + ' ' + (x.stack || '')); }
   loading = null; ready.delete(n);
   native.log('preset ' + (e ? 'prepared' : 'cold') + ', load ' + (native.now() - t).toFixed(0) + ' ms | ' + n);
-  nextName = pick();
+  nextName = pick(); sum = count = 0;
+  if (width) fit(n);
 }
 // Switch as soon as the preset is prepared; stop waiting after 4 s.
 function go(blend) { wanted = { blend: blend, until: native.now() + 4000 }; prepare(hist[pos]); }
@@ -165,8 +166,37 @@ function prev() { if (pos > 0) { pos--; go(1.5); } }
 function only(n) { var k = names.filter(function (x) { return x.indexOf(n) >= 0; })[0]; if (k) { hist.push(k); pos = hist.length - 1; go(0); } }
 function current() { return hist[pos] || ''; }
 
+// ---- Detail: a visual that cannot keep up in 4K gets a smaller feedback texture, first
+// 1440p and then 1080p. The final picture keeps the screen's resolution. ----
+var STEPS = [1, 2 / 3, 1 / 2], step = {}, ratio = 1, width = 0, height = 0, lastT = 0, sum = 0, count = 0, settle = 0, heat = 0;
+function setRatio(v) {
+  if (v === ratio) return;
+  ratio = v;
+  var old = r.targetTexture;
+  viz.setRendererSize(width, height, { pixelRatio: 1, textureRatio: v });
+  if (r.targetTexture !== old) gl.deleteTexture(old);   // Butterchurn leaves it behind
+  sum = count = 0; settle = 30;
+}
+// The size for a visual: its own step, or a smaller one while the Apple TV is hot.
+function fit(n) { setRatio(STEPS[Math.max(step[n] || 0, heat)]); }
+// Thermal state 2 is "serious", 3 is "critical". Applied at the next change, where a hitch is least visible.
+function setHeat(state) { heat = Math.max(0, Math.min(2, state - 1)); }
+function watch(t) {
+  var dt = t - lastT; lastT = t;
+  // Changing size costs a few frames, and a cross-fade draws two visuals: judge neither.
+  if (width <= 1920 || wanted || r.blending) { sum = count = 0; settle = 30; return; }
+  if (settle > 0) { settle--; return; }
+  sum += dt;
+  if (++count < 45) return;
+  var n = hist[pos], avg = sum / count; sum = count = 0;
+  var k = Math.max(step[n] || 0, heat);
+  if (avg <= 18.5 || k === STEPS.length - 1) return;
+  step[n] = ++k; fit(n);
+  native.log((1000 / avg).toFixed(0) + ' fps, feedback now ' + r.texsizeX + 'x' + r.texsizeY + ' | ' + n);
+}
+
 function frame(t) {
-  work();
+  work(); watch(t);
   if (wanted) {
     prepare(hist[pos]);
     if (ready.has(hist[pos]) || t > wanted.until) show(wanted.blend);
@@ -186,5 +216,6 @@ function start(w, h) {
   installNative();
   ['warpShader', 'prevWarpShader'].forEach(function (k) { adopt(r[k], 'warp'); });
   ['compShader', 'prevCompShader'].forEach(function (k) { adopt(r[k], 'comp'); });
+  width = w; height = h;
   hist.push(pick()); pos = 0; show(0);
 }
