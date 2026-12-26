@@ -41,7 +41,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
 @end
 @implementation DZMilkTVController {
     DZRenderView *_render; DZMilkCatcher *_catcher; UIView *_bar, *_hint; UIImageView *_art; UILabel *_song, *_artist;
-    UIButton *_play; NSArray<UIButton *> *_buttons; NSTimer *_timer; NSString *_track; CFTimeInterval _hideAt; BOOL _focusBar;
+    UIButton *_play, *_moon; BOOL _dim; NSArray<UIButton *> *_buttons; NSTimer *_timer; NSString *_track; CFTimeInterval _hideAt; BOOL _focusBar;
 }
 
 - (UIButton *)button:(NSString *)symbol label:(NSString *)label action:(SEL)action {
@@ -77,6 +77,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     [NSLayoutConstraint activateConstraints:@[
         [_hint.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
         [_hint.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor constant:-60]]];
+    [self applyDim];
 }
 - (void)buildBar {
     _art = [UIImageView new];
@@ -92,7 +93,8 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     for (UILabel *l in @[_song, _artist]) [l setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     _play = [self button:@"pause.fill" label:@"Play or pause" action:@selector(playPause)];
     _buttons = @[[self button:@"backward.fill" label:@"Previous track" action:@selector(previousTrack)], _play,
-                 [self button:@"forward.fill" label:@"Next track" action:@selector(nextTrack)]];
+                 [self button:@"forward.fill" label:@"Next track" action:@selector(nextTrack)],
+                 _moon = [self button:@"moon" label:@"Dim the picture" action:@selector(toggleDim)]];
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:[@[_art, text] arrayByAddingObjectsFromArray:_buttons]];
     row.alignment = UIStackViewAlignmentCenter; row.spacing = 24;
     UIVisualEffectView *bar = Panel(32);
@@ -116,13 +118,30 @@ static UIVisualEffectView *HintPanel(NSString *text) {
         for (UIButton *b in _buttons) b.enabled = YES;
         [self setNeedsFocusUpdate]; [self updateFocusIfNeeded];
     }
-    [UIView animateWithDuration:0.2 animations:^{ self->_bar.alpha = 1; }];
+    [UIView animateWithDuration:0.2 animations:^{ self->_bar.alpha = self->_dim ? 0.6 : 1; }];
 }
 - (void)hideBar {
     _hideAt = 0; _catcher.active = YES; _focusBar = NO;
     [self setNeedsFocusUpdate]; [self updateFocusIfNeeded];
     for (UIButton *b in _buttons) b.enabled = NO;
     [UIView animateWithDuration:0.3 animations:^{ self->_bar.alpha = 0; }];
+}
+// Dim mode: about an eighth of the light, for background use and OLED screens. Remembered between launches.
+- (void)applyDim {
+    _dim = [NSUserDefaults.standardUserDefaults boolForKey:@"DZMilkDim"];
+    [_moon setImage:[UIImage systemImageNamed:_dim ? @"moon.fill" : @"moon"] forState:UIControlStateNormal];
+    _moon.accessibilityValue = _dim ? @"On" : @"Off";
+    [UIView animateWithDuration:0.5 animations:^{   // fades into the black background
+        self->_render.alpha = self->_dim ? 0.4 : 1;
+        self->_hint.alpha = self->_hint.alpha > 0 ? (self->_dim ? 0.5 : 1) : 0;
+        if (self->_hideAt) self->_bar.alpha = self->_dim ? 0.6 : 1;
+    }];
+}
+- (void)toggleDim {
+    [NSUserDefaults.standardUserDefaults setBool:!_dim forKey:@"DZMilkDim"];
+    _hideAt = CACurrentMediaTime() + 8;
+    [self applyDim];
+    DZLog(@"dim mode %@", _dim ? @"on" : @"off");
 }
 - (void)hideHint { [UIView animateWithDuration:0.4 animations:^{ self->_hint.alpha = 0; }]; }
 - (void)didUpdateFocusInContext:(UIFocusUpdateContext *)c withAnimationCoordinator:(UIFocusAnimationCoordinator *)a {
@@ -137,7 +156,7 @@ static UIVisualEffectView *HintPanel(NSString *text) {
     if (![track isEqualToString:_track]) {
         BOOL first = _track == nil;
         _track = track; _song.text = title; _artist.text = artist; _art.image = nil;
-        if (!first) [self showBarWithFocus:NO];   // announce the new song
+        if (!first && !_dim) [self showBarWithFocus:NO];   // announce the new song, unless kept in the background
     }
     if (!_art.image) _art.image = [(MPMediaItemArtwork *)info[MPMediaItemPropertyArtwork] imageWithSize:CGSizeMake(220, 220)];
     BOOL playing = IsPlaying();

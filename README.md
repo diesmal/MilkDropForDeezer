@@ -18,7 +18,7 @@ A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/Mil
 - Previous, play/pause and next buttons, with the current song and cover
 - Shows the new song briefly when the track changes
 - iPhone: up to 120 fps on ProMotion screens, 30 fps in Low Power Mode
-- Apple TV: 1080p, up to 60 fps
+- Apple TV: 1080p, up to 60 fps, with an optional dim mode for background use and OLED TVs
 - Prepares the next preset in the background so switching is smooth
 
 ## Usage
@@ -42,7 +42,7 @@ Play something, then **hold Play/Pause** on the remote for about a second.
 | Remote | Result |
 |---|---|
 | Left or right | Previous or next preset |
-| Press the center | Show the controls |
+| Press the center | Show the controls, including the moon button for dim mode |
 | Play/Pause | Pause or resume the music |
 | Back | Close |
 
