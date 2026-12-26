@@ -32,7 +32,7 @@ The picture is always landscape: turn the phone sideways with its top pointing r
 | Swipe left or right (phone sideways) | Next or previous preset |
 | Tap **X** | Close |
 
-Presets also change every 30 seconds. Many of them move a little on every frame, so they run faster at 120 fps.
+Presets also change every 30 seconds.
 
 ## Build on a Mac
 
@@ -45,8 +45,6 @@ pipx install https://github.com/asdfzxcvbn/pyzule-rw/archive/refs/tags/v1.4.4.zi
 ```
 
 The patched IPA is written to `packages/`. It is **not signed**: install it with the sideloading or signing tool you normally use. Your original IPA is not changed.
-
-To build only the tweak, run `./build.sh`. It creates `DZMilk.dylib` and `DZMilk.bundle` in `build/`.
 
 ## Build with GitHub Actions
 
@@ -66,25 +64,15 @@ The **Patch Deezer IPA** workflow does the same without a Mac.
 
 Tested with Deezer 11.29.0 on an iPhone 15 Pro Max. Other versions may work, but a Deezer update can break the tweak at any time.
 
-In a 2-minute test at 2436×1125, 18 of 22 preset changes stayed at 110 fps or above. The 4 heaviest dropped to about 50 fps while two presets were blending.
-
 **Known limits**
 
 - Push notifications, widgets, Siri and Sign in with Apple do not work in the re-signed app. CarPlay probably does not either.
-- App extensions are removed, because they need Deezer's own app group.
 - The visuals cannot react while casting, as the sound is not played on the phone.
 - Radio and podcasts are untested.
 
 ## How it works
 
-- **Sound:** Deezer plays through `AVAudioEngine`. The tweak listens on its output and keeps under a second of sound in memory for drawing.
-- **Picture:** Butterchurn runs in a `WKWebView` and draws with WebGL.
-- **Controls:** the buttons call the same handlers Deezer registers for the lock screen.
-- **Sideloading:** calls that need Deezer's keychain group, app group or Siri entitlement are redirected or stubbed so the re-signed app can start.
-
-Some of this relies on private iOS APIs, so it is not suitable for the App Store.
-
-**Troubleshooting:** the tweak logs to `Library/Caches/dzmilk.log` in the app's data. It contains preset names, frame rates and errors, but no account details or song titles. To measure performance, launch the app with the environment variable `DZMILK_BENCH=1`: the visualizer opens by itself and changes preset every 5 seconds.
+The tweak draws visuals from the sound Deezer is already playing. Nothing is recorded or sent anywhere.
 
 ## License
 
