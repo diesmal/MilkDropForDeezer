@@ -1,0 +1,13 @@
+.DS_Store
+/build/
+/packages/
+# Never commit apps, signing files or logs
+*.ipa
+*.app
+*.dylib
+*.p12
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+*.log

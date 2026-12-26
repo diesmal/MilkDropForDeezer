@@ -1,0 +1,59 @@
+name: Patch Deezer IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipa_url:
+        description: Direct download link to your decrypted Deezer IPA
+        type: string
+      release_tag:
+        description: Or the tag of a draft release in this repo that holds the IPA
+        type: string
+      asset_name:
+        description: IPA file name on that release
+        type: string
+        default: Deezer.ipa
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Inputs are read from the event file so the link is not printed in the log.
+      - name: Get the IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url=$(jq -r '.inputs.ipa_url // ""' "$GITHUB_EVENT_PATH")
+          tag=$(jq -r '.inputs.release_tag // ""' "$GITHUB_EVENT_PATH")
+          asset=$(jq -r '.inputs.asset_name // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$url" ]; then
+            echo "::add-mask::$url"
+            curl -sSL --fail -o Deezer.ipa -- "$url"
+          elif [ -n "$tag" ] && [ -n "$asset" ]; then
+            gh release download "$tag" --pattern "$asset" --output Deezer.ipa
+          else
+            echo "::error::Provide ipa_url, or release_tag and asset_name"; exit 1
+          fi
+          unzip -tq Deezer.ipa
+
+      - name: Install cyan
+        run: |
+          brew install ldid pipx
+          pipx install https://github.com/asdfzxcvbn/pyzule-rw/archive/refs/tags/v1.4.4.zip
+
+      - name: Patch
+        run: PATH="$HOME/.local/bin:$PATH" ./build-ipa.sh Deezer.ipa
+
+      # A draft is visible only to people with write access. Do not publish it.
+      - name: Save as draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ipa-$GITHUB_RUN_NUMBER" packages/*.ipa --draft \
+            --title "Personal IPA build $GITHUB_RUN_NUMBER (do not publish)" \
+            --notes "Contains Deezer's app. For personal use only: keep this release a draft and delete it after downloading."

@@ -1,0 +1,30 @@
+name: Build tweak
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    permissions:
+      contents: write   # only used to draft a release for tags
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./build.sh
+      - name: Package
+        run: (cd build && zip -qr "../MilkDropForDeezer_$(cat ../VERSION)_tweak.zip" DZMilk.dylib DZMilk.bundle)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tweak
+          path: MilkDropForDeezer_*_tweak.zip
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" MilkDropForDeezer_*_tweak.zip --draft --title "$GITHUB_REF_NAME" --generate-notes

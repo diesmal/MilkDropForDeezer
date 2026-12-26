@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}canvas{width:100vw;height:100vh;display:block}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+function log(m){try{webkit.messageHandlers.dzm.postMessage(String(m))}catch(e){console.log(m)}}
+window.onerror=function(m,s,l){log('JS error: '+m+' @'+s+':'+l)};
+</script>
+<script src="butterchurn.min.js"></script>
+<script src="butterchurnPresets.min.js"></script>
+<script src="butterchurnPresetsExtra.min.js"></script>
+<script>
+var N=1024, L=new Uint8Array(N).fill(128), R=new Uint8Array(N).fill(128), M=new Uint8Array(N).fill(128);
+var canvas=document.getElementById('c'), viz=null, names=[], presets={}, hist=[], pos=-1, lastSwitch=0, frames=0;
+// Called from native: base64 of 1024 left bytes followed by 1024 right bytes.
+function feed(b64){
+  var s=atob(b64);
+  for(var i=0;i<N;i++){L[i]=s.charCodeAt(i);R[i]=s.charCodeAt(N+i);M[i]=(L[i]+R[i])>>1;}
+}
+function size(){
+  var d=window.devicePixelRatio||1;   // one canvas pixel per app pixel
+  canvas.width=Math.round(innerWidth*d);canvas.height=Math.round(innerHeight*d);
+  if(viz)viz.setRendererSize(canvas.width,canvas.height);
+}
+// --- Background preparation: build the next preset's GPU programs ahead of time ---
+var bench=/bench=(\d)/.exec(location.search), prewarm=!bench||bench[1]==='1';
+var gl=null, par=null, ready=new Map(), jobs=[], nextName=null, wanted=null;
+function Mark(kind,name){this.kind=kind;this.name=name;}
+// Run Butterchurn's own createShader against a recorder to learn sources and lookups.
+function record(shader,text){
+  var h=Object.create(shader), src=[];
+  h.gl={VERTEX_SHADER:0,FRAGMENT_SHADER:1,createProgram:function(){return {}},createShader:function(t){return {t:t}},
+    shaderSource:function(s,x){src[s.t]=x},compileShader:function(){},attachShader:function(){},linkProgram:function(){},
+    getAttribLocation:function(p,n){return new Mark(0,n)},getUniformLocation:function(p,n){return new Mark(1,n)}};
+  h.createShader(text);
+  delete h.gl;
+  var marks=[];
+  Object.keys(h).forEach(function(k){if(h[k] instanceof Mark)marks.push([h,k])});
+  h.userTextures.forEach(function(u){marks.push([u,'textureLoc'])});
+  return {h:h,src:src,marks:marks,program:null};
+}
+function build(r){
+  var p=r.program=gl.createProgram();
+  [gl.VERTEX_SHADER,gl.FRAGMENT_SHADER].forEach(function(t,i){
+    var s=gl.createShader(t);gl.shaderSource(s,r.src[i]);gl.compileShader(s);gl.attachShader(p,s);gl.deleteShader(s);
+  });
+  gl.linkProgram(p);r.at=performance.now();
+}
+function drop(e){[e.warp,e.comp].forEach(function(r){if(r.program)gl.deleteProgram(r.program)})}
+function prepare(name){
+  if(!prewarm||ready.has(name)||jobs.some(function(j){return j.name===name}))return;
+  var ps=presets[name];
+  jobs.push({name:name,step:0,
+    warp:record(viz.renderer.warpShader,ps.warp.trim()),comp:record(viz.renderer.compShader,ps.comp.trim())});
+}
+// A small slice of work per frame, never waiting on the GPU.
+function work(){
+  var j=jobs[0];if(!j)return;
+  if(j.step===0){build(j.warp);j.step=1;return}
+  if(j.step===1){build(j.comp);j.step=2;return}
+  var rs=[j.warp,j.comp];
+  if(j.step===2){
+    var done=rs.every(function(r){return par?gl.getProgramParameter(r.program,par.COMPLETION_STATUS_KHR):performance.now()-r.at>1500});
+    if(done)j.step=3;
+    return;
+  }
+  var t=performance.now();
+  for(var i=0;i<2;i++){
+    var r=rs[i];
+    while(r.marks.length){
+      if(performance.now()-t>2)return;
+      var m=r.marks.pop(),k=m[0][m[1]];
+      m[0][m[1]]=k.kind?gl.getUniformLocation(r.program,k.name):gl.getAttribLocation(r.program,k.name);
+    }
+    r.h.shaderProgram=r.program;
+  }
+  jobs.shift();ready.set(j.name,j);
+  if(ready.size>4){var old=ready.keys().next().value;drop(ready.get(old));ready.delete(old);}
+}
+// Swap prepared programs in; fall back to Butterchurn's normal path otherwise.
+function adopt(shader,kind){
+  var orig=shader.updateShader;
+  shader.updateShader=function(text){
+    var old=this.shaderProgram, e=ready.get(loading);
+    if(e){var h=e[kind].h;Object.keys(h).forEach(function(k){shader[k]=h[k]});}
+    else orig.call(this,text);
+    if(old&&old!==this.shaderProgram)gl.deleteProgram(old);
+  };
+}
+var loading=null, stat=null;
+function pick(){return names[Math.floor(Math.random()*names.length)]}
+function show(blend){
+  var n=hist[pos], warm=ready.has(n), t=performance.now();
+  loading=n;lastSwitch=t;wanted=null;
+  try{viz.loadPreset(presets[n],blend)}catch(e){log('preset failed: '+n+' '+e)}
+  ready.delete(n);loading=null;
+  stat={n:n,warm:warm,load:performance.now()-t,start:t,last:t,gap:0,count:0};
+  nextName=pick();
+}
+// Switch as soon as the preset is prepared; give up waiting after 3 s.
+function go(blend){
+  var n=hist[pos];
+  if(!prewarm||ready.has(n)||blend===0){show(blend);return}
+  prepare(n);
+  jobs.sort(function(a,b){return (b.name===n)-(a.name===n)});
+  wanted={blend:blend,until:performance.now()+3000};
+}
+function next(blend){
+  if(!viz)return;
+  if(pos<hist.length-1)pos++;
+  else{hist.push(nextName||pick());pos=hist.length-1;}
+  go(blend===undefined?1.5:blend);
+}
+function prev(){if(viz&&pos>0){pos--;go(1.5);}}
+var target=60, lastDraw=0, fpsAt=0, fpsN=0, logAt=0, logN=0, logGap=0;
+function setRate(n){target=n;}
+function frame(t){
+  requestAnimationFrame(frame);
+  var dt=t-lastDraw;
+  if(dt<1000/target-2.5)return;   // skip refreshes above the chosen rate
+  lastDraw=t;fpsN++;logN++;
+  if(logAt)logGap=Math.max(logGap,dt);
+  if(t-fpsAt>1000){
+    if(fpsAt)try{webkit.messageHandlers.dzm.postMessage({fps:Math.round(fpsN*1000/(t-fpsAt))})}catch(e){}
+    fpsAt=t;fpsN=0;
+  }
+  if(t-logAt>10000){
+    if(logAt)log('fps '+(logN*1000/(t-logAt)).toFixed(1)+' of '+target+', worst frame '+logGap.toFixed(0)+'ms | '+hist[pos]);
+    logAt=t;logN=0;logGap=0;
+  }
+  var now=performance.now();
+  if(stat){
+    stat.gap=Math.max(stat.gap,now-stat.last);stat.last=now;stat.count++;
+    if(now-stat.start>1500){
+      log('switch '+(stat.warm?'prepared':'cold')+': load '+stat.load.toFixed(0)+'ms, worst frame '+stat.gap.toFixed(0)+
+          'ms, '+(stat.count/(now-stat.start)*1000).toFixed(0)+' fps | '+stat.n);
+      stat=null;
+    }
+  }
+  if(wanted){if(ready.has(hist[pos])||now>wanted.until)show(wanted.blend);}
+  else if(now-lastSwitch>(bench?5000:30000))next(bench?1.5:3);
+  else if(!stat&&nextName)prepare(pos<hist.length-1?hist[pos+1]:nextName);
+  work();
+  viz.render({audioLevels:{timeByteArray:M,timeByteArrayL:L,timeByteArrayR:R}});
+  if(++frames===1||frames===600)log('frames rendered: '+frames+' at '+Math.round(t)+'ms');
+}
+(function(){
+  try{
+    var bc=window.butterchurn.default||window.butterchurn;
+    [window.butterchurnPresets,window.butterchurnPresetsExtra].forEach(function(p){
+      if(p)Object.assign(presets,(p.default||p).getPresets());
+    });
+    names=Object.keys(presets);
+    size();
+    viz=bc.createVisualizer(null,canvas,{width:canvas.width,height:canvas.height,pixelRatio:1,textureRatio:1});
+    gl=viz.renderer.gl;par=gl.getExtension('KHR_parallel_shader_compile');
+    log('background compile: '+(par?'yes':'no')+', prepare ahead: '+prewarm);
+    ['warpShader','prevWarpShader'].forEach(function(k){adopt(viz.renderer[k],'warp')});
+    ['compShader','prevCompShader'].forEach(function(k){adopt(viz.renderer[k],'comp')});
+    addEventListener('resize',size);
+    log('ready, presets: '+names.length+', canvas '+canvas.width+'x'+canvas.height);
+    next(0);requestAnimationFrame(frame);
+  }catch(e){log('init failed: '+e+' '+(e.stack||''))}
+})();
+</script></body></html>
