@@ -1,5 +1,5 @@
 #!/bin/bash
-# Add the tweak to a decrypted Deezer IPA. The result still has to be signed.
+# Add the tweak to a decrypted Deezer IPA for iPhone or Apple TV (detected from the file). The result still has to be signed.
 # Usage: ./build-ipa.sh /path/to/Deezer.ipa
 set -euo pipefail
 IPA=${1:?Usage: ./build-ipa.sh /path/to/Deezer.ipa}
@@ -14,9 +14,12 @@ id=$(plutil -extract CFBundleIdentifier raw "$plist")
 version=$(plutil -extract CFBundleShortVersionString raw "$plist")
 [[ "$id" == com.deezer.Deezer* ]] || { echo "error: expected Deezer, found $id" >&2; exit 1; }
 
-./build.sh
+platform=ios; suffix=""
+[[ "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$plist")" == AppleTVOS ]] && { platform=tvos; suffix="_AppleTV"; }
+
+./build.sh "$platform"
 mkdir -p packages
-out="packages/MilkDropForDeezer_$(cat VERSION)_Deezer_${version}.ipa"
+out="packages/MilkDropForDeezer_$(cat VERSION)_Deezer_${version}${suffix}.ipa"
 # -e: app extensions need Deezer's own app group, which a re-signed app cannot use.
-cyan -i "$IPA" -o "$out" -f build/DZMilk.dylib build/DZMilk.bundle -l Info-additions.plist -e --overwrite
+cyan -i "$IPA" -o "$out" -f "build/$platform/DZMilk.dylib" "build/$platform/DZMilk.bundle" -l Info-additions.plist -e --overwrite
 echo "Unsigned IPA: $out"

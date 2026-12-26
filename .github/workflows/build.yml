@@ -16,9 +16,12 @@ jobs:
       contents: write   # only used to draft a release for tags
     steps:
       - uses: actions/checkout@v4
-      - run: ./build.sh
+      - run: ./build.sh ios && ./build.sh tvos
       - name: Package
-        run: (cd build && zip -qr "../MilkDropForDeezer_$(cat ../VERSION)_tweak.zip" DZMilk.dylib DZMilk.bundle)
+        run: |
+          for p in ios tvos; do
+            (cd build/$p && zip -qr "../../MilkDropForDeezer_$(cat ../../VERSION)_${p}_tweak.zip" DZMilk.dylib DZMilk.bundle)
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: tweak

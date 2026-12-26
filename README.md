@@ -1,6 +1,6 @@
 # MilkDrop for Deezer
 
-A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/MilkDrop) visuals to the Deezer iOS app. It reacts to the music Deezer is playing, on speakers or headphones, without using the microphone.
+A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/MilkDrop) visuals to the Deezer app on iPhone and Apple TV. It reacts to the music Deezer is playing, without using the microphone.
 
 > [!IMPORTANT]
 > This is an unofficial project, not affiliated with or endorsed by Deezer. It contains no Deezer code and no app downloads: you need your own decrypted IPA and your own Deezer account. It does not unlock paid features, block ads, or save or download music.
@@ -17,10 +17,13 @@ A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/Mil
 - 245 presets, rendered by [Butterchurn](https://github.com/jberg/butterchurn) and bundled for offline use
 - Previous, play/pause and next buttons, with the current song and cover
 - Shows the new song briefly when the track changes
-- Up to 120 fps on ProMotion screens, 30 fps in Low Power Mode
+- iPhone: up to 120 fps on ProMotion screens, 30 fps in Low Power Mode
+- Apple TV: 1080p, up to 60 fps
 - Prepares the next preset in the background so switching is smooth
 
 ## Usage
+
+### iPhone
 
 Open the full-screen player and tap the round waveform button. Drag the button if it covers something.
 
@@ -32,7 +35,18 @@ The picture is always landscape: turn the phone sideways with its top pointing r
 | Swipe left or right (phone sideways) | Next or previous preset |
 | Tap **X** | Close |
 
-Presets also change every 30 seconds.
+### Apple TV
+
+Play something, then **hold Play/Pause** on the remote for about a second.
+
+| Remote | Result |
+|---|---|
+| Left or right | Previous or next preset |
+| Press the center | Show the controls |
+| Play/Pause | Pause or resume the music |
+| Back | Close |
+
+On both, presets also change every 30 seconds.
 
 ## Build on a Mac
 
@@ -44,7 +58,7 @@ pipx install https://github.com/asdfzxcvbn/pyzule-rw/archive/refs/tags/v1.4.4.zi
 ./build-ipa.sh /path/to/Deezer.ipa
 ```
 
-The patched IPA is written to `packages/`. It is **not signed**: install it with the sideloading or signing tool you normally use. Your original IPA is not changed.
+The script detects whether the IPA is for iPhone or Apple TV. These are two different files, even though they share one App Store page. The patched IPA is written to `packages/`. It is **not signed**: install it with the sideloading or signing tool you normally use. Your original IPA is not changed.
 
 ## Build with GitHub Actions
 
@@ -62,7 +76,7 @@ The **Patch Deezer IPA** workflow does the same without a Mac.
 
 ## Compatibility
 
-Tested with Deezer 11.29.0 on an iPhone 15 Pro Max. Other versions may work, but a Deezer update can break the tweak at any time.
+Tested with Deezer 11.29.0 on an iPhone 15 Pro Max and Deezer 2.2 on an Apple TV 4K (3rd generation). Other versions may work, but a Deezer update can break the tweak at any time.
 
 **Known limits**
 

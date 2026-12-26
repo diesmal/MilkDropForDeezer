@@ -10,6 +10,8 @@ their own license and copyright:
     butterchurn-presets 2.4.7, https://github.com/jberg/butterchurn-presets
     The presets were written by members of the MilkDrop community; their
     names are part of the preset titles.
+- tvos/equations.inc
+    Generated from the same presets by tvos/gen-equations.js.
 
 Both packages are published under this license:
 
