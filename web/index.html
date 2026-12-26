@@ -113,18 +113,14 @@ function next(blend){
   go(blend===undefined?1.5:blend);
 }
 function prev(){if(viz&&pos>0){pos--;go(1.5);}}
-var target=60, lastDraw=0, fpsAt=0, fpsN=0, logAt=0, logN=0, logGap=0;
+var target=60, lastDraw=0, logAt=0, logN=0, logGap=0;
 function setRate(n){target=n;}
 function frame(t){
   requestAnimationFrame(frame);
   var dt=t-lastDraw;
   if(dt<1000/target-2.5)return;   // skip refreshes above the chosen rate
-  lastDraw=t;fpsN++;logN++;
+  lastDraw=t;logN++;
   if(logAt)logGap=Math.max(logGap,dt);
-  if(t-fpsAt>1000){
-    if(fpsAt)try{webkit.messageHandlers.dzm.postMessage({fps:Math.round(fpsN*1000/(t-fpsAt))})}catch(e){}
-    fpsAt=t;fpsN=0;
-  }
   if(t-logAt>10000){
     if(logAt)log('fps '+(logN*1000/(t-logAt)).toFixed(1)+' of '+target+', worst frame '+logGap.toFixed(0)+'ms | '+hist[pos]);
     logAt=t;logN=0;logGap=0;

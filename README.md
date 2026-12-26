@@ -8,9 +8,9 @@ A small tweak that adds full-screen [MilkDrop](https://en.wikipedia.org/wiki/Mil
 | | |
 |---|---|
 | ![Visuals with the control bar](docs/screenshot-1.png) | ![Colorful preset](docs/screenshot-2.png) |
-| ![Waveform preset](docs/screenshot-3.png) | ![Particle preset](docs/screenshot-4.png) |
+| ![Particle preset](docs/screenshot-3.png) | ![Kaleidoscope preset](docs/screenshot-4.png) |
 
-<sub>Captured in the iOS Simulator with a test sound and a placeholder song. The simulator is much slower than a phone, so ignore the fps shown.</sub>
+<sub>Captured in the iOS Simulator with a test sound and a placeholder song.</sub>
 
 ## Features
 
@@ -30,10 +30,9 @@ The picture is always landscape: turn the phone sideways with its top pointing r
 |---|---|
 | Tap | Show or hide the controls |
 | Swipe left or right (phone sideways) | Next or previous preset |
-| Tap the fps number | Switch between 60 fps and the screen's maximum |
 | Tap **X** | Close |
 
-Presets also change every 30 seconds. Many of them move a little on every frame, so they run faster at 120 fps. Use 60 if that feels too quick.
+Presets also change every 30 seconds. Many of them move a little on every frame, so they run faster at 120 fps.
 
 ## Build on a Mac
 

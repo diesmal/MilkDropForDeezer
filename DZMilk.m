@@ -306,7 +306,7 @@ static BOOL IsPlaying(void) {
 @end
 
 @implementation DZMilkViewController {
-    UIView *_stage, *_controls; UIImageView *_art; UILabel *_song, *_artist; UIButton *_play, *_rate; NSInteger _target;
+    UIView *_stage, *_controls; UIImageView *_art; UILabel *_song, *_artist; UIButton *_play; NSInteger _target;
     NSString *_track; NSTimeInterval _hideAt;
     WKWebView *_web; CADisplayLink *_link; BOOL _busy, _ready; int _ticks; CFTimeInterval _polledAt; float _peak; }
 
@@ -390,8 +390,7 @@ static BOOL IsPlaying(void) {
 - (void)applyRate {
     BOOL low = NSProcessInfo.processInfo.lowPowerModeEnabled;
     NSInteger max = self.view.window.screen.maximumFramesPerSecond ?: 60;
-    NSInteger cap = [NSUserDefaults.standardUserDefaults integerForKey:@"DZMilkMaxFPS"];
-    NSInteger rate = low ? 30 : (cap ? MIN(cap, max) : max);
+    NSInteger rate = low ? 30 : max;
     if (rate != _target) DZLog(@"target %ld fps (screen %ld, low power %d)", (long)rate, (long)max, low);
     _target = rate;
     // Also asks the display itself to run at this rate.
@@ -399,12 +398,6 @@ static BOOL IsPlaying(void) {
     if (_ready) [_web evaluateJavaScript:[NSString stringWithFormat:@"setRate(%ld)", (long)rate] completionHandler:nil];
 }
 - (void)powerChanged { dispatch_async(dispatch_get_main_queue(), ^{ [self applyRate]; }); }
-- (void)switchRate {
-    [self showControls];
-    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    [d setInteger:[d integerForKey:@"DZMilkMaxFPS"] ? 0 : 60 forKey:@"DZMilkMaxFPS"];
-    [self applyRate];
-}
 - (void)buildControls {
     _controls = [[UIView alloc] initWithFrame:self.view.bounds];
     _controls.alpha = 0;
@@ -423,16 +416,9 @@ static BOOL IsPlaying(void) {
     [text setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     for (UILabel *l in @[_song, _artist]) [l setContentCompressionResistancePriority:1 forAxis:UILayoutConstraintAxisHorizontal];
     _play = [self button:@"play.fill" size:30 label:@"Play or pause" action:@selector(playPause)];
-    _rate = [UIButton buttonWithType:UIButtonTypeSystem];
-    _rate.tintColor = [UIColor colorWithWhite:1 alpha:0.8];
-    _rate.titleLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    [_rate setTitle:@"fps" forState:UIControlStateNormal];
-    [_rate addTarget:self action:@selector(switchRate) forControlEvents:UIControlEventTouchUpInside];
-    [_rate.widthAnchor constraintEqualToConstant:60].active = YES;
-    [_rate.heightAnchor constraintEqualToConstant:56].active = YES;
     UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_art, text,
         [self button:@"backward.fill" size:22 label:@"Previous track" action:@selector(previousTrack)], _play,
-        [self button:@"forward.fill" size:22 label:@"Next track" action:@selector(nextTrack)], _rate]];
+        [self button:@"forward.fill" size:22 label:@"Next track" action:@selector(nextTrack)]]];
     row.alignment = UIStackViewAlignmentCenter; row.spacing = 8;
     [row setCustomSpacing:14 afterView:_art];
     row.translatesAutoresizingMaskIntoConstraints = NO;
@@ -540,12 +526,7 @@ static BOOL IsPlaying(void) {
 - (void)webView:(WKWebView *)w didFailProvisionalNavigation:(WKNavigation *)n withError:(NSError *)e { DZLog(@"page load failed: %@", e); }
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)w { DZLog(@"web process ended, reloading"); _ready = _busy = NO; [w reload]; }
 - (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m {
-    if ([m.body isKindOfClass:NSDictionary.class]) {
-        [UIView performWithoutAnimation:^{
-            [self->_rate setTitle:[NSString stringWithFormat:@"%@ fps", m.body[@"fps"]] forState:UIControlStateNormal];
-            [self->_rate layoutIfNeeded];
-        }];
-    } else DZLog(@"web: %@", m.body);
+    DZLog(@"web: %@", m.body);
 }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
